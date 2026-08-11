@@ -11,6 +11,10 @@ Bot này theo dõi 4 kênh nguồn và chuyển tiếp tin nhắn do bot khác g
 - Xóa tin nhắn đích khi tin nhắn nguồn bị xóa.
 - Lưu mapping bằng SQLite để dữ liệu không mất sau khi khởi động lại.
 - Hỗ trợ message partial bằng cách fetch lại message từ Discord trước khi đồng bộ.
+- Tự đọc Role mention từ nội dung, Embed title/description/fields và footer/author text.
+- Tìm Role cùng tên chính xác ở server đích, lưu mapping Role đã chọn và tự tag Role đích.
+- Nếu có nhiều Role cùng tên, ưu tiên mapping đã lưu; lần đầu chọn Role có vị trí cao hơn.
+- Tự thu hồi các Role mention do bot thêm sau 5 phút mà không xóa nội dung gốc.
 - Ghi log với các nhãn `[FORWARD]`, `[EDIT]`, `[DELETE]`, `[SKIP]`, `[ERROR]`.
 
 ## Cài đặt trên Replit
@@ -66,6 +70,20 @@ npm start
 ```
 
 Khi chạy thành công, log sẽ hiển thị `[READY]` và 4 channel pair. File `discord-forwarder.sqlite` sẽ được tạo tự động.
+
+## Tự động map và tag Role
+
+Không cần nhập Role ID. Khi tin nhắn bot nguồn có Role mention dạng `<@&ROLE_ID>`, bot sẽ:
+
+1. Đọc Role nguồn từ server chứa kênh nguồn và lấy tên Role.
+2. Tìm Role có cùng tên chính xác trong server chứa kênh đích.
+3. Lưu mapping Role nguồn → Role đích trong SQLite để ưu tiên lần sau.
+4. Thêm Role mention đích vào tin nhắn chuyển tiếp.
+5. Sau 5 phút, gỡ mention tự động nhưng giữ nguyên nội dung, Embed và file.
+
+Role trong Embed title, description, fields, footer và author cũng được phát hiện. Nếu không tìm được Role cùng tên, bot không tag. Nếu Role đích không bật **Allow anyone to @mention this role**, bot cần quyền **Mention Everyone**; nếu không có quyền này, Role đó sẽ bị bỏ qua.
+
+Khi tin nhắn nguồn được edit, bot đọc lại toàn bộ Role mention, cập nhật tin nhắn đích hiện có và đặt lại timer 5 phút cho các Role mới. Khi tin nhắn nguồn bị xóa, timer cũng được hủy.
 
 ## Cấu hình Run trên Replit
 

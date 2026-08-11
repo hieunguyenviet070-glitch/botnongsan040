@@ -35,6 +35,7 @@ Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữ
 - Uses `message.author.bot` as the primary filter and explicitly skips this client's own user ID.
 - Fetches partial messages before editing so cached/incomplete Discord events do not corrupt the target.
 - Rejects source/target channel overlap to prevent configuration-level forwarding loops.
+- Maps mentioned source Roles to exact-name destination Roles, persists the selected match, and removes automatic mentions after five minutes.
 
 ## Product
 
@@ -48,6 +49,7 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 - Enable Message Content Intent in the Discord Developer Portal.
 - The bot must have View Channel, Read Message History, Send Messages, Embed Links, Attach Files, and Manage Messages permissions.
+- For non-mentionable destination Roles, the bot also needs Mention Everyone; Role names are matched exactly and no Role IDs are configured manually.
 - Never commit `.env` or the generated SQLite files.
 
 ## Pointers

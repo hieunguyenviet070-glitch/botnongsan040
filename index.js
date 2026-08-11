@@ -5,11 +5,13 @@ const {
   Client,
   Events,
   GatewayIntentBits,
+  PermissionFlagsBits,
   Partials,
 } = require("discord.js");
 
 const DATABASE_PATH = process.env.DATABASE_PATH || "./discord-forwarder.sqlite";
-const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
+const DISCORD_TOKEN = process.env.DISCORD_TOKEN?.trim();
+const ROLE_MENTION_TTL_MS = 5 * 60 * 1000;
 
 function log(level, message) {
   console.log(`[${level}] ${message}`);
@@ -110,37 +112,131 @@ db.exec(`
     target_message_id TEXT NOT NULL,
     source_channel_id TEXT NOT NULL,
     target_channel_id TEXT NOT NULL,
+    base_content TEXT NOT NULL DEFAULT '',
+    role_mentions_json TEXT NOT NULL DEFAULT '[]',
+    role_mentions_expire_at INTEGER,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
   CREATE INDEX IF NOT EXISTS idx_message_mappings_target_message_id
     ON message_mappings (target_message_id);
+
+  CREATE TABLE IF NOT EXISTS role_mappings (
+    source_guild_id TEXT NOT NULL,
+    source_role_id TEXT NOT NULL,
+    source_role_name TEXT NOT NULL,
+    target_guild_id TEXT NOT NULL,
+    target_role_id TEXT NOT NULL,
+    target_role_name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (source_guild_id, source_role_id, target_guild_id)
+  );
 `);
+
+const messageMappingColumns = new Set(
+  db
+    .prepare("PRAGMA table_info(message_mappings)")
+    .all()
+    .map((column) => column.name),
+);
+
+if (!messageMappingColumns.has("base_content")) {
+  db.exec("ALTER TABLE message_mappings ADD COLUMN base_content TEXT NOT NULL DEFAULT ''");
+}
+
+if (!messageMappingColumns.has("role_mentions_json")) {
+  db.exec(
+    "ALTER TABLE message_mappings ADD COLUMN role_mentions_json TEXT NOT NULL DEFAULT '[]'",
+  );
+}
+
+if (!messageMappingColumns.has("role_mentions_expire_at")) {
+  db.exec(
+    "ALTER TABLE message_mappings ADD COLUMN role_mentions_expire_at INTEGER",
+  );
+}
 
 const statements = {
   getMapping: db.prepare(`
-    SELECT source_message_id, target_message_id, source_channel_id, target_channel_id
+    SELECT
+      source_message_id,
+      target_message_id,
+      source_channel_id,
+      target_channel_id,
+      base_content,
+      role_mentions_json,
+      role_mentions_expire_at
     FROM message_mappings
     WHERE source_message_id = ?
   `),
-  insertMapping: db.prepare(`
+  saveMapping: db.prepare(`
     INSERT INTO message_mappings (
       source_message_id,
       target_message_id,
       source_channel_id,
-      target_channel_id
+      target_channel_id,
+      base_content,
+      role_mentions_json,
+      role_mentions_expire_at
     )
-    VALUES (?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(source_message_id) DO UPDATE SET
       target_message_id = excluded.target_message_id,
       source_channel_id = excluded.source_channel_id,
-      target_channel_id = excluded.target_channel_id
+      target_channel_id = excluded.target_channel_id,
+      base_content = excluded.base_content,
+      role_mentions_json = excluded.role_mentions_json,
+      role_mentions_expire_at = excluded.role_mentions_expire_at
+  `),
+  clearRoleMentions: db.prepare(`
+    UPDATE message_mappings
+    SET role_mentions_json = '[]', role_mentions_expire_at = NULL
+    WHERE source_message_id = ?
+  `),
+  listActiveRoleMappings: db.prepare(`
+    SELECT
+      source_message_id,
+      target_message_id,
+      source_channel_id,
+      target_channel_id,
+      base_content,
+      role_mentions_json,
+      role_mentions_expire_at
+    FROM message_mappings
+    WHERE role_mentions_expire_at IS NOT NULL
   `),
   deleteMapping: db.prepare(`
     DELETE FROM message_mappings
     WHERE source_message_id = ?
   `),
+  getRoleMapping: db.prepare(`
+    SELECT
+      source_role_name,
+      target_role_id,
+      target_role_name
+    FROM role_mappings
+    WHERE source_guild_id = ?
+      AND source_role_id = ?
+      AND target_guild_id = ?
+  `),
+  saveRoleMapping: db.prepare(`
+    INSERT INTO role_mappings (
+      source_guild_id,
+      source_role_id,
+      source_role_name,
+      target_guild_id,
+      target_role_id,
+      target_role_name
+    )
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_guild_id, source_role_id, target_guild_id) DO UPDATE SET
+      source_role_name = excluded.source_role_name,
+      target_role_id = excluded.target_role_id,
+      target_role_name = excluded.target_role_name
+  `),
 };
+
+const roleMentionTimers = new Map();
 
 function isUnknownMessageError(error) {
   return error?.code === 10008 || error?.rawError?.code === 10008;
@@ -165,11 +261,217 @@ async function fetchCompleteMessage(message) {
   }
 }
 
-function createMessagePayload(message, { forEdit = false } = {}) {
-  const payload = {};
+function addRoleMentionIdsFromText(text, roleIds) {
+  if (typeof text !== "string") return;
 
-  if (message.content) {
-    payload.content = message.content;
+  for (const match of text.matchAll(/<@&(\d{15,25})>/g)) {
+    roleIds.add(match[1]);
+  }
+}
+
+function extractSourceRoleMentionIds(message) {
+  const roleIds = new Set();
+
+  if (message.mentions?.roles) {
+    for (const roleId of message.mentions.roles.keys()) {
+      roleIds.add(roleId);
+    }
+  }
+
+  addRoleMentionIdsFromText(message.content, roleIds);
+
+  for (const embed of message.embeds || []) {
+    const embedData =
+      typeof embed.toJSON === "function" ? embed.toJSON() : embed;
+    addRoleMentionIdsFromText(embedData.title, roleIds);
+    addRoleMentionIdsFromText(embedData.description, roleIds);
+    addRoleMentionIdsFromText(embedData.footer?.text, roleIds);
+    addRoleMentionIdsFromText(embedData.author?.name, roleIds);
+
+    for (const field of embedData.fields || []) {
+      addRoleMentionIdsFromText(field.name, roleIds);
+      addRoleMentionIdsFromText(field.value, roleIds);
+    }
+  }
+
+  return [...roleIds];
+}
+
+async function fetchGuild(guildId) {
+  if (!guildId) return null;
+  return client.guilds.cache.get(guildId) || client.guilds.fetch(guildId);
+}
+
+async function fetchRole(guild, roleId) {
+  if (!guild) return null;
+  const cachedRole = guild.roles.cache.get(roleId);
+  if (cachedRole) return cachedRole;
+
+  try {
+    return await guild.roles.fetch(roleId);
+  } catch (error) {
+    if (!isUnknownMessageError(error)) {
+      log("ERROR", `Không thể đọc Role ${roleId}: ${error.message}`);
+    }
+    return null;
+  }
+}
+
+async function canBotMentionRole(targetChannel, role) {
+  if (role.mentionable) return true;
+
+  const targetGuild = targetChannel.guild;
+  let botMember = targetGuild?.members.me;
+
+  if (!botMember && targetGuild && client.user) {
+    botMember = await targetGuild.members.fetch(client.user.id).catch(() => null);
+  }
+
+  const permissions = botMember
+    ? targetChannel.permissionsFor(botMember)
+    : null;
+  const canMention = Boolean(
+    permissions?.has(PermissionFlagsBits.MentionEveryone),
+  );
+
+  if (!canMention) {
+    log(
+      "SKIP",
+      `Role "${role.name}" (${role.id}) không mentionable và bot thiếu quyền Mention Everyone`,
+    );
+  }
+
+  return canMention;
+}
+
+async function findTargetRoleByName(
+  sourceGuild,
+  sourceRole,
+  targetGuild,
+  targetChannel,
+) {
+  const savedMapping = statements.getRoleMapping.get(
+    sourceGuild.id,
+    sourceRole.id,
+    targetGuild.id,
+  );
+
+  if (savedMapping) {
+    const savedRole = await fetchRole(targetGuild, savedMapping.target_role_id);
+    if (
+      savedRole &&
+      savedRole.name === sourceRole.name &&
+      (await canBotMentionRole(targetChannel, savedRole))
+    ) {
+      return savedRole;
+    }
+  }
+
+  let candidates = [...targetGuild.roles.cache.values()].filter(
+    (role) => role.name === sourceRole.name && !role.managed,
+  );
+
+  if (candidates.length === 0) {
+    try {
+      await targetGuild.roles.fetch();
+      candidates = [...targetGuild.roles.cache.values()].filter(
+        (role) => role.name === sourceRole.name && !role.managed,
+      );
+    } catch (error) {
+      log(
+        "ERROR",
+        `Không thể đọc Role server đích "${sourceRole.name}": ${error.message}`,
+      );
+    }
+  }
+
+  candidates.sort(
+    (left, right) =>
+      right.position - left.position || left.id.localeCompare(right.id),
+  );
+
+  for (const candidate of candidates) {
+    if (!(await canBotMentionRole(targetChannel, candidate))) continue;
+
+    statements.saveRoleMapping.run(
+      sourceGuild.id,
+      sourceRole.id,
+      sourceRole.name,
+      targetGuild.id,
+      candidate.id,
+      candidate.name,
+    );
+    return candidate;
+  }
+
+  log(
+    "SKIP",
+    `Không tìm thấy Role đích được phép mention với tên chính xác "${sourceRole.name}"`,
+  );
+  return null;
+}
+
+async function resolveTargetRoleMentions(sourceMessage, targetChannel) {
+  const sourceRoleIds = extractSourceRoleMentionIds(sourceMessage);
+  if (sourceRoleIds.length === 0) return [];
+
+  const sourceGuild = await fetchGuild(sourceMessage.guildId);
+  const targetGuild = targetChannel.guild;
+
+  if (!sourceGuild || !targetGuild) {
+    log(
+      "SKIP",
+      `Không thể xác định server nguồn/đích để map Role cho message ${sourceMessage.id}`,
+    );
+    return [];
+  }
+
+  const targetRoleIds = new Set();
+
+  for (const sourceRoleId of sourceRoleIds) {
+    const sourceRole = await fetchRole(sourceGuild, sourceRoleId);
+    if (!sourceRole) {
+      log("SKIP", `Không tìm thấy Role nguồn ${sourceRoleId}`);
+      continue;
+    }
+
+    const targetRole = await findTargetRoleByName(
+      sourceGuild,
+      sourceRole,
+      targetGuild,
+      targetChannel,
+    );
+
+    if (targetRole) {
+      targetRoleIds.add(targetRole.id);
+      log(
+        "ROLE",
+        `"${sourceRole.name}" ${sourceRole.id} → ${targetRole.name} ${targetRole.id}`,
+      );
+    }
+  }
+
+  return [...targetRoleIds];
+}
+
+function getBaseContent(message) {
+  if (message.content) return message.content;
+  if (!message.embeds?.length && !message.attachments?.size) return "\u200b";
+  return "";
+}
+
+function createMessagePayload(
+  message,
+  { forEdit = false, targetRoleIds = [] } = {},
+) {
+  const payload = {};
+  const baseContent = getBaseContent(message);
+  const rolePrefix = targetRoleIds.map((roleId) => `<@&${roleId}>`).join(" ");
+
+  if (rolePrefix) {
+    payload.content = `${rolePrefix}\n${baseContent}`;
+  } else if (forEdit || baseContent) {
+    payload.content = baseContent;
   }
 
   if (message.embeds?.length) {
@@ -193,8 +495,12 @@ function createMessagePayload(message, { forEdit = false } = {}) {
     payload.content = "\u200b";
   }
 
-  // Preserve text without allowing forwarded content to ping members or roles.
-  payload.allowedMentions = { parse: [] };
+  // Block all incidental mentions, while explicitly allowing only the mapped
+  // destination roles to notify members during the five-minute window.
+  payload.allowedMentions = {
+    parse: [],
+    roles: targetRoleIds,
+  };
   return payload;
 }
 
@@ -208,20 +514,114 @@ async function fetchTextChannel(channelId) {
   return channel;
 }
 
-async function forwardMessage(sourceMessage, pair, eventLabel = "FORWARD") {
-  const targetChannel = await fetchTextChannel(pair.targetChannelId);
-  const targetMessage = await targetChannel.send(createMessagePayload(sourceMessage));
+function clearRoleMentionTimer(sourceMessageId) {
+  const timer = roleMentionTimers.get(sourceMessageId);
+  if (timer) {
+    clearTimeout(timer);
+    roleMentionTimers.delete(sourceMessageId);
+  }
+}
 
-  statements.insertMapping.run(
+function scheduleRoleMentionExpiry(sourceMessageId, expiresAt) {
+  clearRoleMentionTimer(sourceMessageId);
+  if (!expiresAt) return;
+
+  const delay = Math.max(0, Number(expiresAt) - Date.now());
+  const timer = setTimeout(() => {
+    void expireRoleMentions(sourceMessageId);
+  }, delay);
+
+  timer.unref?.();
+  roleMentionTimers.set(sourceMessageId, timer);
+}
+
+async function expireRoleMentions(sourceMessageId) {
+  roleMentionTimers.delete(sourceMessageId);
+  const mapping = statements.getMapping.get(sourceMessageId);
+  if (!mapping || !mapping.role_mentions_expire_at) return;
+
+  if (Number(mapping.role_mentions_expire_at) > Date.now()) {
+    scheduleRoleMentionExpiry(
+      sourceMessageId,
+      mapping.role_mentions_expire_at,
+    );
+    return;
+  }
+
+  try {
+    const targetChannel = await fetchTextChannel(mapping.target_channel_id);
+    const targetMessage = await targetChannel.messages.fetch(
+      mapping.target_message_id,
+    );
+
+    await targetMessage.edit({
+      content: mapping.base_content,
+      allowedMentions: { parse: [], roles: [] },
+    });
+    statements.clearRoleMentions.run(sourceMessageId);
+    log("EDIT", `Đã thu hồi Role mention sau 5 phút: ${sourceMessageId}`);
+  } catch (error) {
+    if (isUnknownMessageError(error)) {
+      log(
+        "SKIP",
+        `Không thể thu hồi Role mention vì message đích đã bị xóa: ${sourceMessageId}`,
+      );
+      statements.clearRoleMentions.run(sourceMessageId);
+      return;
+    }
+
+    log("ERROR", `ROLE expiry ${sourceMessageId}: ${error.message}`);
+  }
+}
+
+function persistMessageMapping({
+  sourceMessage,
+  targetMessage,
+  pair,
+  baseContent,
+  targetRoleIds,
+  roleMentionsExpireAt,
+}) {
+  statements.saveMapping.run(
     sourceMessage.id,
     targetMessage.id,
     pair.sourceChannelId,
     pair.targetChannelId,
+    baseContent,
+    JSON.stringify(targetRoleIds),
+    roleMentionsExpireAt,
   );
+
+  scheduleRoleMentionExpiry(sourceMessage.id, roleMentionsExpireAt);
+}
+
+async function forwardMessage(sourceMessage, pair, eventLabel = "FORWARD") {
+  const targetChannel = await fetchTextChannel(pair.targetChannelId);
+  const targetRoleIds = await resolveTargetRoleMentions(
+    sourceMessage,
+    targetChannel,
+  );
+  const roleMentionsExpireAt = targetRoleIds.length
+    ? Date.now() + ROLE_MENTION_TTL_MS
+    : null;
+  const targetMessage = await targetChannel.send(
+    createMessagePayload(sourceMessage, { targetRoleIds }),
+  );
+
+  persistMessageMapping({
+    sourceMessage,
+    targetMessage,
+    pair,
+    baseContent: getBaseContent(sourceMessage),
+    targetRoleIds,
+    roleMentionsExpireAt,
+  });
 
   log(
     eventLabel,
-    `${sourceMessage.id} → ${targetMessage.id} (${pair.sourceChannelId} → ${pair.targetChannelId})`,
+    `${sourceMessage.id} → ${targetMessage.id} (${pair.sourceChannelId} → ${pair.targetChannelId})${
+      targetRoleIds.length ? ` [roles: ${targetRoleIds.join(", ")}]` : ""
+    }`,
   );
   return targetMessage;
 }
@@ -262,11 +662,34 @@ async function handleMessageUpdate(oldMessage, newMessage) {
     if (!sourceMessage) return;
 
     const targetChannel = await fetchTextChannel(mapping.target_channel_id);
+    const targetRoleIds = await resolveTargetRoleMentions(
+      sourceMessage,
+      targetChannel,
+    );
     const targetMessage = await targetChannel.messages.fetch(
       mapping.target_message_id,
     );
 
-    await targetMessage.edit(createMessagePayload(sourceMessage, { forEdit: true }));
+    await targetMessage.edit(
+      createMessagePayload(sourceMessage, {
+        forEdit: true,
+        targetRoleIds,
+      }),
+    );
+    const roleMentionsExpireAt = targetRoleIds.length
+      ? Date.now() + ROLE_MENTION_TTL_MS
+      : null;
+    persistMessageMapping({
+      sourceMessage,
+      targetMessage,
+      pair: {
+        sourceChannelId: mapping.source_channel_id,
+        targetChannelId: mapping.target_channel_id,
+      },
+      baseContent: getBaseContent(sourceMessage),
+      targetRoleIds,
+      roleMentionsExpireAt,
+    });
     log("EDIT", `${sourceMessageId} → ${mapping.target_message_id}`);
   } catch (error) {
     if (isUnknownMessageError(error)) {
@@ -297,6 +720,7 @@ async function handleMessageDelete(message) {
   const sourceMessageId = message.id;
   const mapping = statements.getMapping.get(sourceMessageId);
   if (!mapping) return;
+  clearRoleMentionTimer(sourceMessageId);
 
   try {
     const targetChannel = await fetchTextChannel(mapping.target_channel_id);
@@ -339,6 +763,13 @@ client.once(Events.ClientReady, (readyClient) => {
     );
   }
   log("READY", `SQLite: ${DATABASE_PATH}`);
+
+  for (const mapping of statements.listActiveRoleMappings.all()) {
+    scheduleRoleMentionExpiry(
+      mapping.source_message_id,
+      mapping.role_mentions_expire_at,
+    );
+  }
 });
 
 client.on(Events.MessageCreate, (message) => {
@@ -363,6 +794,10 @@ process.on("unhandledRejection", (error) => {
 
 function shutdown(signal) {
   log("INFO", `Nhận ${signal}, đang đóng bot...`);
+  for (const timer of roleMentionTimers.values()) {
+    clearTimeout(timer);
+  }
+  roleMentionTimers.clear();
   db.close();
   client.destroy();
 }
