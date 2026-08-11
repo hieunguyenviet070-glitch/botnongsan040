@@ -2,6 +2,9 @@ require("dotenv").config();
 
 const Database = require("better-sqlite3");
 const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   Client,
   Events,
   GatewayIntentBits,
@@ -12,6 +15,9 @@ const {
 const DATABASE_PATH = process.env.DATABASE_PATH || "./discord-forwarder.sqlite";
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN?.trim();
 const ROLE_MENTION_TTL_MS = 5 * 60 * 1000;
+const EMBED_BUTTON_URL =
+  process.env.EMBED_BUTTON_URL?.trim() ||
+  "https://discord.com/channels/880309287056965633/1531672149276758067";
 
 function log(level, message) {
   console.log(`[${level}] ${message}`);
@@ -460,6 +466,19 @@ function getBaseContent(message) {
   return "";
 }
 
+function createEmbedLinkComponents(message) {
+  if (!message.embeds?.length) return [];
+
+  return [
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel("tại đây")
+        .setStyle(ButtonStyle.Link)
+        .setURL(EMBED_BUTTON_URL),
+    ),
+  ];
+}
+
 function createMessagePayload(
   message,
   { forEdit = false, targetRoleIds = [] } = {},
@@ -489,6 +508,13 @@ function createMessagePayload(
     // Keep only the new files from the source message. Without this, Discord
     // may retain an attachment that was removed from the source message.
     payload.attachments = [];
+  }
+
+  // Discord components belong to the message, not to an individual embed.
+  // This renders one "tại đây" hyperlink button below every forwarded message
+  // that contains one or more embeds, and removes it if an edit removes embeds.
+  if (message.embeds?.length || forEdit) {
+    payload.components = createEmbedLinkComponents(message);
   }
 
   if (!payload.content && !payload.embeds?.length && !payload.files?.length) {

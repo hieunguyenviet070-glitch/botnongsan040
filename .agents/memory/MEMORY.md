@@ -1,1 +1,2 @@
 - [Native SQLite dependency](native-sqlite-dependency.md) — workspace installs need explicit native-build approval for better-sqlite3.
+- [Discord embed controls](discord-embed-controls.md) — link buttons attach to the message containing embeds, not to individual embeds.
