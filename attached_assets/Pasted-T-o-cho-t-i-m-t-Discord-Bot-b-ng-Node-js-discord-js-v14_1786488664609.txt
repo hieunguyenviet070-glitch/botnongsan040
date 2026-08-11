@@ -1,0 +1,143 @@
+Tạo cho tôi một Discord Bot bằng Node.js + discord.js v14, chạy trên Replit.
+
+🎯 CHỨC NĂNG
+
+Bot theo dõi 4 kênh nguồn và chuyển tiếp tin nhắn sang 4 kênh đích tương ứng:
+
+* Kênh nguồn 1 → Kênh đích 1
+* Kênh nguồn 2 → Kênh đích 2
+* Kênh nguồn 3 → Kênh đích 3
+* Kênh nguồn 4 → Kênh đích 4
+
+⚠️ QUAN TRỌNG
+
+Các tin nhắn cần theo dõi trong 4 kênh nguồn là tin nhắn do BOT khác gửi, không phải tin nhắn của thành viên.
+
+Bot phải:
+
+* Chỉ xử lý tin nhắn có message.author.bot === true.
+* Bỏ qua toàn bộ tin nhắn do người dùng gửi.
+* Không xử lý tin nhắn do chính bot này gửi.
+* Không tạo vòng lặp chuyển tiếp.
+
+📩 KHI BOT KHÁC GỬI TIN NHẮN
+
+Khi bot khác gửi tin nhắn vào một trong 4 kênh nguồn:
+
+* Tự động chuyển tiếp sang đúng kênh đích.
+* Giữ nguyên nội dung.
+* Giữ Embed.
+* Giữ hình ảnh.
+* Giữ file/attachment nếu có.
+* Giữ các thông tin quan trọng trong Embed như title, description, fields, footer, timestamp, thumbnail và image nếu Discord API cho phép.
+
+Lưu lại mapping:
+
+sourceMessageId → targetMessageId
+
+✏️ KHI BOT NGUỒN CHỈNH SỬA TIN NHẮN
+
+Nếu bot nguồn chỉnh sửa tin nhắn:
+
+* Phát hiện messageUpdate.
+* Tìm sourceMessageId tương ứng.
+* Chỉnh sửa tin nhắn đã chuyển tiếp ở kênh đích.
+* Đồng bộ nội dung và Embed mới.
+
+🗑️ KHI BOT NGUỒN XÓA TIN NHẮN
+
+Nếu tin nhắn nguồn bị xóa:
+
+* Tìm tin nhắn đích tương ứng.
+* Xóa tin nhắn đích.
+* Xóa mapping khỏi database.
+
+⚙️ CẤU HÌNH .env
+
+DISCORD_TOKEN=BOT_TOKEN
+
+SOURCE_CHANNEL_1=ID_KENH_NGUON_1
+TARGET_CHANNEL_1=ID_KENH_DICH_1
+
+SOURCE_CHANNEL_2=ID_KENH_NGUON_2
+TARGET_CHANNEL_2=ID_KENH_DICH_2
+
+SOURCE_CHANNEL_3=ID_KENH_NGUON_3
+TARGET_CHANNEL_3=ID_KENH_DICH_3
+
+SOURCE_CHANNEL_4=ID_KENH_NGUON_4
+TARGET_CHANNEL_4=ID_KENH_DICH_4
+
+💾 DATABASE
+
+Dùng SQLite để lưu mapping:
+
+* source_message_id
+* target_message_id
+* source_channel_id
+* target_channel_id
+
+Dữ liệu phải được giữ nguyên sau khi Replit restart.
+
+📡 EVENTS
+
+Sử dụng:
+
+* messageCreate
+* messageUpdate
+* messageDelete
+
+Đặc biệt với messageUpdate, cần xử lý trường hợp Discord chỉ cung cấp partial message/cache không đầy đủ.
+
+🔐 DISCORD INTENTS
+
+Bật đầy đủ intents cần thiết trong Developer Portal, đặc biệt:
+
+* Guilds
+* GuildMessages
+* MessageContent
+
+Bot phải có quyền:
+
+* View Channel
+* Read Message History
+* Send Messages
+* Embed Links
+* Attach Files
+* Manage Messages
+
+🛡️ CHỐNG LỖI
+
+* Không chuyển tiếp tin nhắn của thành viên.
+* Không chuyển tiếp tin nhắn của chính bot.
+* Không tạo vòng lặp.
+* Nếu tin nhắn đích đã bị xóa, xử lý an toàn.
+* Nếu tin nhắn nguồn không còn tồn tại, không crash bot.
+* Xử lý Discord API rate limit.
+* Có log rõ ràng:
+
+[FORWARD]
+[EDIT]
+[DELETE]
+[SKIP]
+[ERROR]
+
+Ví dụ:
+
+[SKIP] User message
+[FORWARD] Bot message: 123456 → 789012
+[EDIT] 123456 → 789012
+[DELETE] 123456 → 789012
+
+📁 FILE
+
+Tạo đầy đủ:
+
+* index.js
+* package.json
+* .env.example
+* Database SQLite
+
+Code phải hoàn chỉnh, có thể copy vào Replit, điền Token + 8 Channel ID rồi chạy npm start.
+
+Hãy trả về toàn bộ code hoàn chỉnh và hướng dẫn cài đặt từng bước trên Replit.
