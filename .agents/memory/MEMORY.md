@@ -1,0 +1,1 @@
+- [Native SQLite dependency](native-sqlite-dependency.md) — workspace installs need explicit native-build approval for better-sqlite3.

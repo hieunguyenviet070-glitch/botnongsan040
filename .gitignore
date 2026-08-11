@@ -35,6 +35,10 @@ node_modules
 npm-debug.log
 yarn-error.log
 testem.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
 /typings
 
 # System Files

@@ -1,6 +1,6 @@
-# [Project name]
+# Discord Message Forwarder
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữa bốn cặp kênh Discord.
 
 ## Run & Operate
 
@@ -9,7 +9,10 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
+- `npm start` — run the Discord message forwarder
+- `npm run bot:check` — check bot JavaScript syntax without logging into Discord
 - Required env: `DATABASE_URL` — Postgres connection string
+- Discord bot env: see `.env.example` and `DISCORD_BOT_SETUP.md`
 
 ## Stack
 
@@ -22,15 +25,20 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `index.js` — Discord client, forwarding logic, update/delete synchronization, and SQLite mapping
+- `.env.example` — required Discord token and four source/target channel pairs
+- `DISCORD_BOT_SETUP.md` — Replit and Discord Developer Portal setup guide
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- Uses SQLite in the project directory so source/target mappings survive process restarts.
+- Uses `message.author.bot` as the primary filter and explicitly skips this client's own user ID.
+- Fetches partial messages before editing so cached/incomplete Discord events do not corrupt the target.
+- Rejects source/target channel overlap to prevent configuration-level forwarding loops.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+The bot forwards bot-authored content across four configured Discord channel pairs while preserving embeds and attachments, then mirrors edits and deletions.
 
 ## User preferences
 
@@ -38,7 +46,9 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Enable Message Content Intent in the Discord Developer Portal.
+- The bot must have View Channel, Read Message History, Send Messages, Embed Links, Attach Files, and Manage Messages permissions.
+- Never commit `.env` or the generated SQLite files.
 
 ## Pointers
 
