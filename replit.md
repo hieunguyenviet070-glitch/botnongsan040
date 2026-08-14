@@ -4,24 +4,20 @@ Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữ
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm install` — install dependencies
+- `npm start` — run the Discord message forwarder
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- `npm start` — run the Discord message forwarder
 - `npm run bot:check` — check bot JavaScript syntax without logging into Discord
-- Required env: `DATABASE_URL` — Postgres connection string
-- Discord bot env: see `.env.example` and `DISCORD_BOT_SETUP.md`
+- Required secrets/env: `DISCORD_TOKEN`, plus four `SOURCE_CHANNEL_N`/`TARGET_CHANNEL_N` pairs
+- Optional env: `DATABASE_PATH` and `EMBED_BUTTON_URL`
+- See `.env.example` and `DISCORD_BOT_SETUP.md` for Discord permissions and setup
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- pnpm workspaces, Node.js 24
+- Discord.js 14
+- DB: SQLite via better-sqlite3
 
 ## Where things live
 
