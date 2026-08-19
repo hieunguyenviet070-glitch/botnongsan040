@@ -175,6 +175,10 @@ const statements = {
     FROM message_mappings
     WHERE source_message_id = ?
   `),
+  listMessageMappings: db.prepare(`
+    SELECT target_message_id, target_channel_id
+    FROM message_mappings
+  `),
   saveMapping: db.prepare(`
     INSERT INTO message_mappings (
       source_message_id,
@@ -477,6 +481,67 @@ function createEmbedLinkComponents(message) {
         .setURL(EMBED_BUTTON_URL),
     ),
   ];
+}
+
+function getUpdatedEmbedLinkComponents(message) {
+  let changed = false;
+  const components = message.components.map((row) => {
+    const rowData = typeof row.toJSON === "function" ? row.toJSON() : row;
+    const updatedRowComponents = (rowData.components || []).map((component) => {
+      const label = typeof component.label === "string"
+        ? component.label.toLocaleLowerCase()
+        : "";
+      const isEmbedLinkButton =
+        component.type === 2 && component.style === 5 && label === "tại đây";
+
+      if (!isEmbedLinkButton || component.url === EMBED_BUTTON_URL) {
+        return component;
+      }
+
+      changed = true;
+      return {
+        ...component,
+        url: EMBED_BUTTON_URL,
+      };
+    });
+
+    return {
+      ...rowData,
+      components: updatedRowComponents,
+    };
+  });
+
+  return changed ? components : null;
+}
+
+async function updateExistingEmbedLinkUrls() {
+  let updatedCount = 0;
+
+  for (const mapping of statements.listMessageMappings.all()) {
+    try {
+      const targetChannel = await fetchTextChannel(mapping.target_channel_id);
+      const targetMessage = await targetChannel.messages.fetch(
+        mapping.target_message_id,
+      );
+      if (!targetMessage.embeds?.length || !targetMessage.components?.length) {
+        continue;
+      }
+
+      const components = getUpdatedEmbedLinkComponents(targetMessage);
+      if (!components) continue;
+
+      await targetMessage.edit({ components });
+      updatedCount += 1;
+    } catch (error) {
+      if (isUnknownMessageError(error)) continue;
+      log(
+        "ERROR",
+        `Không thể cập nhật hyperlink message ${mapping.target_message_id}: ${error.message}`,
+      );
+    }
+  }
+
+  log("EDIT", `Đã cập nhật ${updatedCount} hyperlink embed hiện có`);
 }
 
 function createMessagePayload(
@@ -796,6 +861,8 @@ client.once(Events.ClientReady, (readyClient) => {
       mapping.role_mentions_expire_at,
     );
   }
+
+  void updateExistingEmbedLinkUrls();
 });
 
 client.on(Events.MessageCreate, (message) => {
