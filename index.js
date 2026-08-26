@@ -11,9 +11,11 @@ const {
   PermissionFlagsBits,
   Partials,
 } = require("discord.js");
+const { createNotificationController } = require("./lib/notification-setup");
 
 const DATABASE_PATH = process.env.DATABASE_PATH || "./discord-forwarder.sqlite";
-const DISCORD_TOKEN = process.env.DISCORD_TOKEN?.trim();
+const DISCORD_TOKEN =
+  process.env.DISCORD_TOKEN?.trim() || process.env.BOT_TOKEN?.trim();
 const ROLE_MENTION_TTL_MS = 5 * 60 * 1000;
 const EMBED_BUTTON_URL =
   process.env.EMBED_BUTTON_URL?.trim() ||
@@ -100,7 +102,7 @@ function loadChannelPairs() {
 
 if (!DISCORD_TOKEN) {
   throw new Error(
-    "Thiếu DISCORD_TOKEN. Hãy tạo .env từ .env.example và điền bot token.",
+    "Thiếu DISCORD_TOKEN hoặc BOT_TOKEN. Hãy tạo .env từ .env.example và điền bot token.",
   );
 }
 
@@ -845,6 +847,13 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message],
 });
 
+const notificationController = createNotificationController({
+  client,
+  db,
+  log,
+  targetChannelId: channelPairs[0].targetChannelId,
+});
+
 client.once(Events.ClientReady, (readyClient) => {
   log("READY", `Đã đăng nhập Discord: ${readyClient.user.tag}`);
   for (const pair of channelPairs) {
@@ -863,6 +872,9 @@ client.once(Events.ClientReady, (readyClient) => {
   }
 
   void updateExistingEmbedLinkUrls();
+  void notificationController.registerSetupCommand().catch((error) => {
+    log("ERROR", `SETUP command registration: ${error.message}`);
+  });
 });
 
 client.on(Events.MessageCreate, (message) => {
@@ -875,6 +887,22 @@ client.on(Events.MessageUpdate, (oldMessage, newMessage) => {
 
 client.on(Events.MessageDelete, (message) => {
   void handleMessageDelete(message);
+});
+
+client.on(Events.InteractionCreate, (interaction) => {
+  void notificationController.handleInteraction(interaction).catch((error) => {
+    log("ERROR", `Interaction: ${error.message}`);
+    const response = {
+      content: "Đã xảy ra lỗi khi xử lý thao tác. Vui lòng thử lại sau.",
+      ephemeral: true,
+    };
+
+    if (interaction.replied || interaction.deferred) {
+      void interaction.followUp(response).catch(() => {});
+    } else {
+      void interaction.reply(response).catch(() => {});
+    }
+  });
 });
 
 client.on(Events.Error, (error) => {

@@ -1,6 +1,7 @@
-# Discord Message Forwarder
+# Discord Message Forwarder & Notification Setup
 
-Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữa bốn cặp kênh Discord.
+Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữa bốn cặp kênh Discord,
+đồng thời cung cấp slash command `/setup` để quản lý role nhận thông báo.
 
 ## Run & Operate
 
@@ -9,8 +10,10 @@ Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữ
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `npm run bot:check` — check bot JavaScript syntax without logging into Discord
-- Required secrets/env: `DISCORD_TOKEN`, plus four `SOURCE_CHANNEL_N`/`TARGET_CHANNEL_N` pairs
-- Optional env: `DATABASE_PATH` and `EMBED_BUTTON_URL`
+- Required secrets/env: `DISCORD_TOKEN` (hoặc `BOT_TOKEN`), plus four `SOURCE_CHANNEL_N`/`TARGET_CHANNEL_N` pairs
+- Optional env: `DATABASE_PATH`, `EMBED_BUTTON_URL`, `TARGET_GUILD_ID`,
+  `MONTHLY_NOTIFICATION_LIMIT`, `NOTIFICATION_EXEMPT_ROLE_IDS`, `DONATE_URL`,
+  `INVITE_URL`, and `MONGODB_URI`
 - See `.env.example` and `DISCORD_BOT_SETUP.md` for Discord permissions and setup
 
 ## Stack
@@ -22,6 +25,8 @@ Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữ
 ## Where things live
 
 - `index.js` — Discord client, forwarding logic, update/delete synchronization, and SQLite mapping
+- `lib/notification-setup.js` — `/setup`, notification-role sync, interactive menus, quota, and preferences
+- `emojis.json` — notification role IDs, populated by `/setup`
 - `.env.example` — required Discord token and four source/target channel pairs
 - `DISCORD_BOT_SETUP.md` — Replit and Discord Developer Portal setup guide
 
@@ -32,6 +37,8 @@ Discord bot chuyển tiếp và đồng bộ tin nhắn do bot khác gửi giữ
 - Fetches partial messages before editing so cached/incomplete Discord events do not corrupt the target.
 - Rejects source/target channel overlap to prevent configuration-level forwarding loops.
 - Maps mentioned source Roles to exact-name destination Roles, persists the selected match, and removes automatic mentions after five minutes.
+- Registers `/setup` in the guild resolved from `TARGET_GUILD_ID` or `TARGET_CHANNEL_1`.
+- Uses SQLite for monthly usage and notification preferences; `MONGODB_URI` is checked but not required.
 
 ## Product
 
@@ -45,6 +52,7 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 - Enable Message Content Intent in the Discord Developer Portal.
 - The bot must have View Channel, Read Message History, Send Messages, Embed Links, Attach Files, and Manage Messages permissions.
+- `/setup` additionally requires Use Application Commands and Manage Roles. The bot's highest role must be above the three notification roles.
 - For non-mentionable destination Roles, the bot also needs Mention Everyone; Role names are matched exactly and no Role IDs are configured manually.
 - Never commit `.env` or the generated SQLite files.
 

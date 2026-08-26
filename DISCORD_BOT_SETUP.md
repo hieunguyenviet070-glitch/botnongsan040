@@ -27,7 +27,7 @@ Bot này theo dõi 4 kênh nguồn và chuyển tiếp tin nhắn do bot khác g
 4. Trong **Bot** → **Privileged Gateway Intents**, bật:
    - **Message Content Intent**
 5. Vào **OAuth2** → **URL Generator**:
-   - Chọn scope `bot`.
+   - Chọn scopes `bot` và `applications.commands` (scope thứ hai bắt buộc để đăng ký `/setup`).
    - Chọn các quyền:
      - View Channel
      - Read Message History
@@ -70,6 +70,22 @@ npm start
 ```
 
 Khi chạy thành công, log sẽ hiển thị `[READY]` và 4 channel pair. File `discord-forwarder.sqlite` sẽ được tạo tự động.
+
+## Cấu hình role thông báo bằng `/setup`
+
+Sau khi bot đã được mời vào server mục tiêu với các quyền `View Channels`,
+`Send Messages`, `Embed Links`, `Use Application Commands`, `Manage Roles` và
+`Read Message History`, quản trị viên chạy `/setup`.
+
+Bot sẽ tạo hoặc đồng bộ ba role `🌱 Hạt giống`, `🌤️ Thời tiết` và `🛠️ Nông cụ`,
+ghi ID vào `emojis.json`, rồi gửi embed cấu hình. Role cao nhất của bot phải nằm
+trên ba role này. Người dùng có thể chọn role, thời gian làm mới hoặc tắt toàn bộ
+thông báo; thao tác tắt chỉ gỡ ba role thông báo và giữ nguyên các role khác.
+
+Mỗi tài khoản có mặc định 5 lượt mở phần tùy chỉnh mỗi tháng. Có thể đổi bằng
+`MONTHLY_NOTIFICATION_LIMIT` và miễn giới hạn cho role bằng
+`NOTIFICATION_EXEMPT_ROLE_IDS`. Đặt `DONATE_URL` và `INVITE_URL` để các nút hỗ trợ
+mở đúng liên kết của server.
 
 ## Tự động map và tag Role
 

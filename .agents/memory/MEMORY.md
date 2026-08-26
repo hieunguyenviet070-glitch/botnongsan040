@@ -1,2 +1,3 @@
 - [Native SQLite dependency](native-sqlite-dependency.md) — workspace installs need explicit native-build approval for better-sqlite3.
 - [Discord embed controls](discord-embed-controls.md) — link buttons attach to the message containing embeds, not to individual embeds.
+- [Discord slash registration](discord-slash-registration.md) — guild commands need the applications.commands OAuth scope in addition to bot permissions.
