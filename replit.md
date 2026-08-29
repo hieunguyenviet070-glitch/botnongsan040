@@ -52,7 +52,7 @@ _Populate as you build — explicit user instructions worth remembering across s
 
 - Enable Message Content Intent in the Discord Developer Portal.
 - The bot must have View Channel, Read Message History, Send Messages, Embed Links, Attach Files, and Manage Messages permissions.
-- `/setup` additionally requires Use Application Commands and Manage Roles. The bot's highest role must be above the three notification roles.
+- `/setup` additionally requires Use Application Commands and Manage Roles. The bot's highest role must be above all notification roles created for the seed, weather, and tool options.
 - For non-mentionable destination Roles, the bot also needs Mention Everyone; Role names are matched exactly and no Role IDs are configured manually.
 - Never commit `.env` or the generated SQLite files.
 

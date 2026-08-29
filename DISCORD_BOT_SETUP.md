@@ -77,10 +77,12 @@ Sau khi bot đã được mời vào server mục tiêu với các quyền `View
 `Send Messages`, `Embed Links`, `Use Application Commands`, `Manage Roles` và
 `Read Message History`, quản trị viên chạy `/setup`.
 
-Bot sẽ tạo hoặc đồng bộ ba role `🌱 Hạt giống`, `🌤️ Thời tiết` và `🛠️ Nông cụ`,
+Bot sẽ tạo hoặc đồng bộ role riêng cho từng loại hạt giống, thời tiết và nông cụ,
 ghi ID vào `emojis.json`, rồi gửi embed cấu hình. Role cao nhất của bot phải nằm
-trên ba role này. Người dùng có thể chọn role, thời gian làm mới hoặc tắt toàn bộ
-thông báo; thao tác tắt chỉ gỡ ba role thông báo và giữ nguyên các role khác.
+trên các role thông báo này. Người dùng có thể chọn nhiều loại hạt giống, nhiều
+hiện tượng thời tiết, nhiều nông cụ, chọn thời gian làm mới (15 phút, 30 phút,
+60 phút hoặc 2 giờ), hoặc tắt toàn bộ thông báo; thao tác tắt chỉ gỡ các role
+thông báo và giữ nguyên các role khác.
 
 Mỗi tài khoản có mặc định 5 lượt mở phần tùy chỉnh mỗi tháng. Có thể đổi bằng
 `MONTHLY_NOTIFICATION_LIMIT` và miễn giới hạn cho role bằng
